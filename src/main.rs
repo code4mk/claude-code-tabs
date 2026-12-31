@@ -1,4 +1,5 @@
 mod claude;
+mod limits;
 mod shell;
 mod store;
 mod usage;
@@ -46,10 +47,10 @@ enum Cmd {
     },
     /// Show the account this tab uses
     Current,
-    /// Show token usage by day, for all accounts or just one
+    /// Show plan limits and tokens used by day, for all accounts or just one
     Usage {
         name: Option<String>,
-        /// How many days to show, counting today
+        /// How many days of tokens to show, counting today
         #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u16).range(1..=3650))]
         days: u16,
     },
@@ -244,12 +245,47 @@ fn show_usage(store: &Store, name: Option<String>, days: u16) -> Result<()> {
     let today = chrono::Local::now().date_naive();
     let since = today - chrono::Days::new(u64::from(days) - 1);
 
+    let mut dirs = Vec::new();
+    for name in names {
+        dirs.push((store.dir(&name)?, store.config_dir(&name)?, name));
+    }
+    // Ask for every account's limits at once, while reading the logs here.
+    let (limits, days) = std::thread::scope(|s| {
+        let asking: Vec<_> = dirs
+            .iter()
+            .map(|(dir, config, name)| {
+                s.spawn(move || {
+                    claude::usage(name, dir.as_deref(), config)
+                        .and_then(|json| limits::parse(&json))
+                })
+            })
+            .collect();
+        let days: Vec<_> = dirs
+            .iter()
+            .map(|(_, config, _)| usage::read(config, since))
+            .collect();
+        let limits: Vec<_> = asking
+            .into_iter()
+            .map(|t| {
+                t.join()
+                    .unwrap_or_else(|_| Err("unexpected error".to_owned()))
+            })
+            .collect();
+        (limits, days)
+    });
+    let names = || dirs.iter().map(|(_, _, name)| name.clone());
+    let limits: Vec<_> = names().zip(limits).collect();
+    println!(
+        "Plan limits, as last reported to Claude Code\n\n{}",
+        limits::table(&limits)
+    );
+
     let mut accounts = Vec::new();
     let mut by_day = usage::Days::new();
     let mut all = usage::Total::default();
-    for name in names {
+    for (name, days) in names().zip(days) {
         let mut total = usage::Total::default();
-        for (day, t) in usage::read(&store.config_dir(&name)?, since)? {
+        for (day, t) in days? {
             total.add(&t);
             by_day.entry(day).or_default().add(&t);
         }

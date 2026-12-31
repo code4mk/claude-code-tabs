@@ -22,6 +22,13 @@ impl Sandbox {
         fs::write(
             &fake,
             "#!/bin/sh\n\
+             if [ \"$2\" = /usage ]; then\n\
+               case \"${CLAUDE_CONFIG_DIR-}\" in\n\
+                 */work) echo '{\"result\":\"Current session: 4% used · 56m of 5h · resets Jan 1 at 8am (Asia/Dhaka)\"}' ;;\n\
+                 */idle) echo '{\"is_error\":true,\"result\":\"Not logged in\"}'; exit 1 ;;\n\
+               esac\n\
+               exit\n\
+             fi\n\
              echo \"dir=${CLAUDE_CONFIG_DIR-unset} key=${ANTHROPIC_API_KEY-unset} args=$*\"\n\
              [ \"$2\" != logout ] || [ -z \"$FAIL_LOGOUT\" ]\n",
         )
@@ -240,7 +247,7 @@ fn usage_counts_each_reply_once() {
         let o = s.cctabs(args);
         assert!(o.status.success(), "{}", err(&o));
         let text = out(&o);
-        let row = text.lines().find(|l| l.starts_with(label));
+        let row = text.lines().rfind(|l| l.starts_with(label));
         row.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
     };
     let all = |label| row(&["usage"], label).unwrap();
@@ -248,6 +255,24 @@ fn usage_counts_each_reply_once() {
     assert_eq!(all("default"), "default 1 3 100 0 2.0K");
     assert_eq!(all("idle"), "idle 0 0 0 0 0");
     assert_eq!(all("Total"), "Total 3 9 145 0 6.0K");
+
+    // The limits come first. One account's failure doesn't hide the rest.
+    let text = out(&s.cctabs(&["usage"]));
+    let squeezed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(squeezed.contains("work session 4% Jan 1 at 8am"), "{text}");
+    assert!(
+        squeezed.contains("idle not available: Not logged in"),
+        "{text}"
+    );
+    assert!(squeezed.contains("default not available:"), "{text}");
+    let o = s
+        .command(BIN)
+        .env("CCTABS_CLAUDE", "/nope")
+        .args(["usage", "work"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", err(&o));
+    assert!(out(&o).contains("could not find `claude`"), "{}", out(&o));
 
     let one = ["usage", "work"];
     assert_eq!(row(&one, "Total").unwrap(), "Total 2 6 45 0 4.0K");

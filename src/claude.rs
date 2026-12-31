@@ -2,10 +2,11 @@
 
 use anyhow::{anyhow, Result};
 use std::ffi::OsString;
-use std::io::{Error, ErrorKind};
+use std::io::{Error, ErrorKind, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// Variables that make Claude Code ignore the account's own login.
 const OVERRIDES: &[&str] = &[
@@ -64,6 +65,41 @@ pub fn auth(name: &str, dir: Option<&Path>, action: &str) -> Result<bool> {
         .status()
         .map_err(explain)?;
     Ok(status.success())
+}
+
+/// Run Claude Code's `/usage` command, which uses no tokens, and return the
+/// JSON it prints. The error is a short reason to show to the user.
+pub fn usage(name: &str, dir: Option<&Path>, cwd: &Path) -> Result<Vec<u8>, String> {
+    const TIMEOUT: Duration = Duration::from_secs(20);
+    let mut cmd = command(name, dir, false);
+    // Not the current folder, so a project's own settings aren't loaded.
+    if cwd.is_dir() {
+        cmd.current_dir(cwd);
+    }
+    let mut child = cmd
+        .args(["-p", "/usage", "--output-format", "json"])
+        .arg("--no-session-persistence")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| explain(e).to_string())?;
+
+    // The answer is small enough to wait in the pipe until claude exits.
+    let start = Instant::now();
+    while child.try_wait().map_err(|e| e.to_string())?.is_none() {
+        if start.elapsed() > TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Claude Code took too long to answer".to_owned());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut json = Vec::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        stdout.read_to_end(&mut json).map_err(|e| e.to_string())?;
+    }
+    Ok(json)
 }
 
 fn explain(e: Error) -> anyhow::Error {

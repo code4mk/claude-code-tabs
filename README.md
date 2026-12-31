@@ -62,7 +62,7 @@ delete one, run `cctabs rm <name>` before uninstalling.
 | `cctabs run work -- -p "hi"` | The same, with arguments for `claude` |
 | `cctabs ls` | List accounts (`*` marks this tab's) |
 | `cctabs current` | Show this tab's account |
-| `cctabs usage` | Show tokens used by day, for all accounts |
+| `cctabs usage` | Show plan limits and tokens used by day, for all accounts |
 | `cctabs usage work` | The same, for one account |
 | `cctabs default work` | Choose the account new tabs start with |
 | `cctabs login work` | Sign in again |
@@ -76,14 +76,20 @@ to. To confirm the account inside Claude Code, run `/status`.
 
 ### Usage
 
-`cctabs usage` covers the last 30 days, or as many as you ask for with
-`--days 7`. It adds up the session logs Claude Code keeps on this Mac, and sends
-nothing anywhere. That means:
+`cctabs usage` shows two things:
 
-- It doesn't include claude.ai, other computers or deleted sessions. Claude Code
-  deletes old sessions itself, after 30 days by default.
-- It shows tokens, not cost or how much of your plan's limit is left. For those,
-  run `/usage` in Claude Code.
+- **Plan limits**: how much of your session and weekly limits is used, and when
+  they reset. cctabs gets this by running Claude Code's own `/usage` command for
+  each account, which uses no tokens. The limits include claude.ai and your other
+  computers. Without internet, Claude Code repeats the last limits it saw, so
+  they can be out of date.
+- **Tokens by day**: the last 30 days, or as many as you ask for with `--days 7`.
+  This comes from the session logs on this Mac, so it works offline but leaves
+  out claude.ai, other computers and deleted sessions. Claude Code deletes old
+  sessions itself, after 30 days by default.
+
+If two accounts show the same limits, they are probably signed in to the same
+Claude account.
 
 ## How it works
 
@@ -104,7 +110,7 @@ cctabs never reads or copies it.
 - Claude Console sign-ins without an API key are stored outside these folders,
   so cctabs can't keep two of those apart.
 - If `claude` isn't on your `PATH`, set `CCTABS_CLAUDE` to its full path for
-  `add`, `login`, `run` and `rm`.
+  `add`, `login`, `run`, `usage` and `rm`.
 
 ## Develop
 

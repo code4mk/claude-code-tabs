@@ -33,9 +33,6 @@ This checks the download and puts `cctabs` in `~/.local/bin`, without `sudo`.
 Then follow the steps it prints. Run it again to update. To choose another
 folder, use `| CCTABS_INSTALL_DIR=/some/folder sh`.
 
-If Homebrew says your Command Line Tools are too outdated, you can use this
-instead of updating them.
-
 ### With Rust
 
 If you have [Rust](https://rustup.rs) 1.85 or later:

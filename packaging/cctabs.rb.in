@@ -3,18 +3,22 @@ class Cctabs < Formula
   homepage "https://github.com/code4mk/claude-code-tabs"
   license "MIT"
 
+  # Bottles install without Command Line Tools. Homebrew also uses them on
+  # every macOS newer than the one they are named after.
+  bottle do
+    root_url "https://github.com/code4mk/claude-code-tabs/releases/download/v@VERSION@"
+    sha256 cellar: :any_skip_relocation, arm64_big_sur: "@BOTTLE_ARM@"
+    sha256 cellar: :any_skip_relocation, big_sur:       "@BOTTLE_INTEL@"
+  end
+
   depends_on :macos
 
-  on_macos do
-    on_arm do
-      url "https://github.com/code4mk/claude-code-tabs/releases/download/v@VERSION@/cctabs-@VERSION@-aarch64-apple-darwin.tar.gz"
-      sha256 "@SHA_ARM@"
-    end
-
-    on_intel do
-      url "https://github.com/code4mk/claude-code-tabs/releases/download/v@VERSION@/cctabs-@VERSION@-x86_64-apple-darwin.tar.gz"
-      sha256 "@SHA_INTEL@"
-    end
+  if Hardware::CPU.arm?
+    url "https://github.com/code4mk/claude-code-tabs/releases/download/v@VERSION@/cctabs-@VERSION@-aarch64-apple-darwin.tar.gz"
+    sha256 "@SHA_ARM@"
+  else
+    url "https://github.com/code4mk/claude-code-tabs/releases/download/v@VERSION@/cctabs-@VERSION@-x86_64-apple-darwin.tar.gz"
+    sha256 "@SHA_INTEL@"
   end
 
   def install

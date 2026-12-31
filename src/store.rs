@@ -56,6 +56,16 @@ impl Store {
         Ok(Some(dir))
     }
 
+    /// Where Claude Code keeps an account's files, including `~/.claude`.
+    pub fn config_dir(&self, name: &str) -> Result<PathBuf> {
+        match self.dir(name)? {
+            Some(dir) => Ok(dir),
+            None => Ok(
+                PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?).join(".claude"),
+            ),
+        }
+    }
+
     /// All account names, with `default` first.
     pub fn names(&self) -> Result<Vec<String>> {
         let mut names = Vec::new();

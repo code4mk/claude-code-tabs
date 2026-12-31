@@ -62,6 +62,8 @@ delete one, run `cctabs rm <name>` before uninstalling.
 | `cctabs run work -- -p "hi"` | The same, with arguments for `claude` |
 | `cctabs ls` | List accounts (`*` marks this tab's) |
 | `cctabs current` | Show this tab's account |
+| `cctabs usage` | Show tokens used by day, for all accounts |
+| `cctabs usage work` | The same, for one account |
 | `cctabs default work` | Choose the account new tabs start with |
 | `cctabs login work` | Sign in again |
 | `cctabs rm work` | Sign out and delete its settings and history |
@@ -71,6 +73,17 @@ and `cctabs use default` goes back to it.
 
 When you add an account, check which Claude account your browser is signed in
 to. To confirm the account inside Claude Code, run `/status`.
+
+### Usage
+
+`cctabs usage` covers the last 30 days, or as many as you ask for with
+`--days 7`. It adds up the session logs Claude Code keeps on this Mac, and sends
+nothing anywhere. That means:
+
+- It doesn't include claude.ai, other computers or deleted sessions. Claude Code
+  deletes old sessions itself, after 30 days by default.
+- It shows tokens, not cost or how much of your plan's limit is left. For those,
+  run `/usage` in Claude Code.
 
 ## How it works
 

@@ -1,6 +1,7 @@
 mod claude;
 mod shell;
 mod store;
+mod usage;
 
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -45,6 +46,13 @@ enum Cmd {
     },
     /// Show the account this tab uses
     Current,
+    /// Show token usage by day, for all accounts or just one
+    Usage {
+        name: Option<String>,
+        /// How many days to show, counting today
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u16).range(1..=3650))]
+        days: u16,
+    },
     /// Show or set the account new tabs start with
     Default { name: Option<String> },
     /// Sign out of an account and delete its settings and history
@@ -134,6 +142,7 @@ fn run(cmd: Cmd) -> Result<()> {
             Some(name) => println!("{name}"),
             None => bail!("CLAUDE_CONFIG_DIR points to a folder that cctabs doesn't manage"),
         },
+        Cmd::Usage { name, days } => show_usage(&store, name, days)?,
         Cmd::Default { name: None } => println!("{}", store.default_account()?),
         Cmd::Default { name: Some(name) } => {
             store.set_default(&name)?;
@@ -223,6 +232,46 @@ fn list(store: &Store) -> Result<()> {
     if current.is_none() {
         println!("\nThis tab uses a CLAUDE_CONFIG_DIR that cctabs doesn't manage.");
     }
+    Ok(())
+}
+
+fn show_usage(store: &Store, name: Option<String>, days: u16) -> Result<()> {
+    let one = name.is_some();
+    let names = match name {
+        Some(name) => vec![name],
+        None => store.names()?,
+    };
+    let today = chrono::Local::now().date_naive();
+    let since = today - chrono::Days::new(u64::from(days) - 1);
+
+    let mut accounts = Vec::new();
+    let mut by_day = usage::Days::new();
+    let mut all = usage::Total::default();
+    for name in names {
+        let mut total = usage::Total::default();
+        for (day, t) in usage::read(&store.config_dir(&name)?, since)? {
+            total.add(&t);
+            by_day.entry(day).or_default().add(&t);
+        }
+        all.add(&total);
+        accounts.push((name, total));
+    }
+
+    let who = if one { &accounts[0].0 } else { "all accounts" };
+    println!("Tokens used by {who}, {since} to {today}\n");
+    if by_day.is_empty() {
+        println!("No usage found.");
+        return Ok(());
+    }
+    if !one {
+        let rows = accounts.iter().map(|(name, t)| (name.clone(), t));
+        println!("{}", usage::table("Account", rows));
+    }
+    let rows = by_day.iter().rev().map(|(day, t)| (day.to_string(), t));
+    print!(
+        "{}",
+        usage::table("Day", rows.chain([("Total".to_owned(), &all)]))
+    );
     Ok(())
 }
 

@@ -200,6 +200,66 @@ fn setup_adds_one_line_and_keeps_the_rest() {
 }
 
 #[test]
+fn usage_counts_each_reply_once() {
+    let s = Sandbox::new();
+    s.cctabs(&["add", "work", "--no-login"]);
+    s.cctabs(&["add", "idle", "--no-login"]);
+    let now = s
+        .command("date")
+        .args(["-u", "+%Y-%m-%dT%H:%M:%S.000Z"])
+        .output()
+        .unwrap();
+    let now = out(&now).trim().to_owned();
+    let line = |id: &str, time: &str, output: u32| {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{time}","sessionId":"s{id}","requestId":"r{id}","message":{{"id":"m{id}","usage":{{"input_tokens":3,"output_tokens":{output},"cache_read_input_tokens":2000}}}}}}"#
+        )
+    };
+    let log = |dir: PathBuf, lines: &[String]| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("log.jsonl"), lines.join("\n")).unwrap();
+    };
+    log(
+        s.account("work").join("projects/p"),
+        &[
+            r#"{"type":"user","message":"hi"}"#.to_owned(),
+            line("1", &now, 10),
+            line("1", &now, 40),
+            line("2", "2020-01-01T00:00:00.000Z", 500),
+            r#"{"type":"assistant","timest"#.to_owned(),
+        ],
+    );
+    // A resumed session repeats the reply; a subagent's log is in a subfolder.
+    log(
+        s.account("work").join("projects/p/s1/subagents"),
+        &[line("1", &now, 40), line("3", &now, 5)],
+    );
+    log(s.0.join(".claude/projects/p"), &[line("4", &now, 100)]);
+
+    let row = |args: &[&str], label: &str| {
+        let o = s.cctabs(args);
+        assert!(o.status.success(), "{}", err(&o));
+        let text = out(&o);
+        let row = text.lines().find(|l| l.starts_with(label));
+        row.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+    };
+    let all = |label| row(&["usage"], label).unwrap();
+    assert_eq!(all("work"), "work 2 6 45 0 4.0K");
+    assert_eq!(all("default"), "default 1 3 100 0 2.0K");
+    assert_eq!(all("idle"), "idle 0 0 0 0 0");
+    assert_eq!(all("Total"), "Total 3 9 145 0 6.0K");
+
+    let one = ["usage", "work"];
+    assert_eq!(row(&one, "Total").unwrap(), "Total 2 6 45 0 4.0K");
+    assert_eq!(row(&one, "default"), None);
+    let long = ["usage", "work", "--days", "3650"];
+    assert_eq!(row(&long, "Total").unwrap(), "Total 3 9 545 0 6.0K");
+    assert!(row(&["usage", "idle"], "No usage found").is_some());
+    assert!(!s.cctabs(&["usage", "nope"]).status.success());
+    assert!(!s.cctabs(&["usage", "--days", "0"]).status.success());
+}
+
+#[test]
 fn a_broken_config_does_not_break_shell_startup() {
     let s = Sandbox::new();
     fs::create_dir_all(s.0.join(".cctabs")).unwrap();

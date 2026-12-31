@@ -12,29 +12,34 @@ Unofficial. Not affiliated with or endorsed by Anthropic.
 
 ## Install
 
-You need macOS, [Rust](https://rustup.rs) 1.85 or later, and
-[Claude Code](https://code.claude.com/docs/en/setup). From this folder:
+You need macOS and [Claude Code](https://code.claude.com/docs/en/setup).
 
 ```bash
-cargo install --path .
+brew install code4mk/tap/cctabs
+cctabs setup
 ```
 
-Then load the shell setup, which lets `cctabs use` change the current tab.
+Then open a new tab. `cctabs setup` adds one line to your `~/.zshrc` (or your
+bash startup file), which lets `cctabs use` change the current tab. To add it
+yourself instead: `eval "$(cctabs init zsh)"`, or `init bash` for bash.
 
-zsh:
+### With Rust
+
+If you have [Rust](https://rustup.rs) 1.85 or later:
 
 ```bash
-echo 'eval "$(cctabs init zsh)"' >> ~/.zshrc
+cargo install --locked --git https://github.com/code4mk/claude-code-tabs
+cctabs setup
 ```
 
-bash:
+If a new tab says `cctabs: command not found`, add
+`export PATH="$HOME/.cargo/bin:$PATH"` above the cctabs line.
 
-```bash
-echo 'eval "$(cctabs init bash)"' >> ~/.bash_profile
-```
+### Uninstall
 
-Open a new tab. If it says `cctabs: command not found`, add
-`export PATH="$HOME/.cargo/bin:$PATH"` above that line.
+Remove the `cctabs init` line from your shell's startup file, then run
+`brew uninstall cctabs`. Your accounts stay in `~/.cctabs`. To sign out and
+delete one, run `cctabs rm <name>` before uninstalling.
 
 ## Use
 
@@ -84,3 +89,11 @@ cargo test
 ```
 
 The tests use a fake `claude` and a temporary home folder.
+
+To release, set the version in `Cargo.toml`, run `cargo check` to update
+`Cargo.lock`, commit, then push a matching tag such as `v0.1.0`. GitHub Actions
+builds the binaries and updates the Homebrew tap.
+
+## License
+
+[MIT](LICENSE)

@@ -57,6 +57,11 @@ enum Cmd {
         #[arg(long)]
         skip_logout: bool,
     },
+    /// Add the shell setup to your shell's startup file
+    Setup {
+        /// Defaults to your login shell
+        shell: Option<Shell>,
+    },
     /// Print the shell setup, for ~/.zshrc or ~/.bash_profile
     Init { shell: Shell },
     /// Used by the shell function
@@ -95,8 +100,7 @@ fn run(cmd: Cmd) -> Result<()> {
             store.dir(&name)?;
             bail!(
                 "the shell setup isn't loaded in this tab, so the account can't be changed.\n\
-                 Add this line to ~/.zshrc (or use `init bash` in ~/.bash_profile), then open a new tab:\n\n  \
-                 eval \"$(cctabs init zsh)\"\n"
+                 Run `cctabs setup`, then open a new tab."
             );
         }
         Cmd::Env { name } => {
@@ -140,6 +144,7 @@ fn run(cmd: Cmd) -> Result<()> {
             yes,
             skip_logout,
         } => remove(&store, &name, yes, skip_logout)?,
+        Cmd::Setup { shell } => setup(shell)?,
         Cmd::Init {
             shell: Shell::Zsh | Shell::Bash,
         } => {
@@ -156,6 +161,24 @@ fn run(cmd: Cmd) -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+fn setup(shell: Option<Shell>) -> Result<()> {
+    let name = match shell {
+        Some(Shell::Zsh) => "zsh",
+        Some(Shell::Bash) => "bash",
+        None => shell::detect()?,
+    };
+    let path = shell::startup_file(name)?;
+    if shell::install(name, &path)? {
+        println!(
+            "Added cctabs to {}. Open a new tab to use it.",
+            path.display()
+        );
+    } else {
+        println!("{} already loads cctabs.", path.display());
     }
     Ok(())
 }

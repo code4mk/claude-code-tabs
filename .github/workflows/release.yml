@@ -1,0 +1,55 @@
+# Push a tag such as v0.1.0 to publish a release and update the Homebrew tap.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches Cargo.toml
+        run: |
+          version="$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[0].version')"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+      - run: cargo test --locked
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: packaging/build.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+
+  tap:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      # HOMEBREW_TAP_TOKEN: a fine-grained token with Contents read and write
+      # on code4mk/homebrew-tap only.
+      - uses: actions/checkout@v7
+        with:
+          repository: code4mk/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: Update the formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p Formula
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern cctabs.rb --output Formula/cctabs.rb --clobber
+          git add Formula/cctabs.rb
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "cctabs $GITHUB_REF_NAME"
+          git push

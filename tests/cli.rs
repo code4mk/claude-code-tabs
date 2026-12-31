@@ -165,7 +165,38 @@ fn use_without_the_shell_setup_explains_itself() {
     s.cctabs(&["add", "work", "--no-login"]);
     let o = s.cctabs(&["use", "work"]);
     assert!(!o.status.success());
-    assert!(err(&o).contains("cctabs init zsh"));
+    assert!(err(&o).contains("cctabs setup"));
+}
+
+#[test]
+fn setup_adds_one_line_and_keeps_the_rest() {
+    let s = Sandbox::new();
+    let setup = |shell: &str| {
+        let o = s
+            .command(BIN)
+            .env("SHELL", shell)
+            .arg("setup")
+            .output()
+            .unwrap();
+        (o.status.success(), out(&o))
+    };
+    let read = |file: &str| fs::read_to_string(s.0.join(file)).unwrap();
+
+    // No newline at the end, and a commented-out line that doesn't count.
+    fs::write(s.0.join(".zshrc"), "# cctabs init zsh\nalias a=b").unwrap();
+    let want = "# cctabs init zsh\nalias a=b\neval \"$(cctabs init zsh)\"\n";
+    assert!(setup("/bin/zsh").0);
+    assert_eq!(read(".zshrc"), want);
+    assert!(setup("/bin/zsh").1.contains("already"));
+    assert_eq!(read(".zshrc"), want);
+
+    // An existing .profile must not be hidden by a new .bash_profile.
+    fs::write(s.0.join(".profile"), "").unwrap();
+    assert!(setup("/bin/bash").0);
+    assert_eq!(read(".profile"), "eval \"$(cctabs init bash)\"\n");
+    assert!(!s.0.join(".bash_profile").exists());
+
+    assert!(!setup("/usr/bin/fish").0);
 }
 
 #[test]

@@ -1,0 +1,205 @@
+//! End-to-end tests with a fake `claude`, so they never touch a real login.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const BIN: &str = env!("CARGO_BIN_EXE_cctabs");
+
+struct Sandbox(PathBuf);
+
+impl Sandbox {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        // The space and quote check that paths are quoted correctly.
+        let dir = std::env::temp_dir().join(format!("cctabs it's {} {id}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        let fake = dir.join("bin/claude");
+        fs::write(
+            &fake,
+            "#!/bin/sh\n\
+             echo \"dir=${CLAUDE_CONFIG_DIR-unset} key=${ANTHROPIC_API_KEY-unset} args=$*\"\n\
+             [ \"$2\" != logout ] || [ -z \"$FAIL_LOGOUT\" ]\n",
+        )
+        .unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        Self(dir)
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut cmd = Command::new(program);
+        let bin_dir = Path::new(BIN).parent().unwrap();
+        cmd.env_clear().env("HOME", &self.0).env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                self.0.join("bin").display(),
+                bin_dir.display()
+            ),
+        );
+        cmd
+    }
+
+    fn cctabs(&self, args: &[&str]) -> Output {
+        self.command(BIN).args(args).output().unwrap()
+    }
+
+    fn account(&self, name: &str) -> PathBuf {
+        self.0.join(".cctabs/accounts").join(name)
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+#[test]
+fn add_signs_in_with_the_accounts_own_folder() {
+    let s = Sandbox::new();
+    let o = s.cctabs(&["add", "work"]);
+    assert!(o.status.success(), "{}", err(&o));
+    let want = format!(
+        "dir={} key=unset args=auth login",
+        s.account("work").display()
+    );
+    assert!(out(&o).contains(&want), "{}", out(&o));
+    let mode = fs::metadata(s.account("work"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+    assert!(!s.cctabs(&["add", "work"]).status.success());
+    assert!(!s.cctabs(&["add", "../evil"]).status.success());
+    assert!(!s.cctabs(&["add", "default"]).status.success());
+}
+
+#[test]
+fn run_passes_arguments_and_drops_api_keys() {
+    let s = Sandbox::new();
+    s.cctabs(&["add", "work", "--no-login"]);
+    let run = |args: &[&str]| {
+        let o = s
+            .command(BIN)
+            .env("ANTHROPIC_API_KEY", "k")
+            .args(args)
+            .output()
+            .unwrap();
+        out(&o)
+    };
+    let dir = s.account("work");
+    let dir = dir.display();
+    assert_eq!(
+        run(&["run", "work", "-p", "hi"]),
+        format!("dir={dir} key=unset args=-p hi\n")
+    );
+    assert_eq!(
+        run(&["run", "--keep-env", "work"]),
+        format!("dir={dir} key=k args=\n")
+    );
+    assert_eq!(
+        run(&["run", "work", "--", "--help"]),
+        format!("dir={dir} key=unset args=--help\n")
+    );
+    assert_eq!(run(&["run", "default"]), "dir=unset key=k args=\n");
+}
+
+#[test]
+fn shells_switch_independently() {
+    for shell in ["bash", "zsh"] {
+        let s = Sandbox::new();
+        if s.command(shell).args(["-c", "true"]).output().is_err() {
+            eprintln!("{shell} is not installed, skipping");
+            continue;
+        }
+        s.cctabs(&["add", "work", "--no-login"]);
+        s.cctabs(&["add", "personal", "--no-login"]);
+        let sh = |script: &str| {
+            let script = format!("eval \"$(cctabs init {shell})\"\n{script}");
+            let o = s.command(shell).args(["-c", &script]).output().unwrap();
+            (out(&o), err(&o))
+        };
+
+        let (a, e) = sh("cctabs use work; claude");
+        assert!(
+            a.contains(&format!("dir={} ", s.account("work").display())),
+            "{shell}: {a}{e}"
+        );
+        let (b, _) = sh("cctabs use personal; cctabs current");
+        assert_eq!(b, "personal\n", "{shell}");
+
+        // A failed switch reports failure and leaves the tab as it was.
+        let (c, _) = sh("cctabs use work; cctabs use nope || echo failed; cctabs current");
+        assert_eq!(c, "failed\nwork\n", "{shell}");
+        let (d, _) = sh("cctabs use work; cctabs use default; claude");
+        assert!(d.starts_with("dir=unset"), "{shell}: {d}");
+        let (h, _) = sh("cctabs use --help");
+        assert!(h.contains("Usage:"), "{shell}: {h}");
+
+        // New tabs start with the chosen default, but an explicit choice is inherited.
+        s.cctabs(&["default", "work"]);
+        assert_eq!(sh("cctabs current").0, "work\n", "{shell}");
+        let nested = format!(
+            "cctabs use default; {shell} -c 'eval \"$(cctabs init {shell})\"; cctabs current'"
+        );
+        assert_eq!(sh(&nested).0, "default\n", "{shell}");
+    }
+}
+
+#[test]
+fn use_without_the_shell_setup_explains_itself() {
+    let s = Sandbox::new();
+    s.cctabs(&["add", "work", "--no-login"]);
+    let o = s.cctabs(&["use", "work"]);
+    assert!(!o.status.success());
+    assert!(err(&o).contains("cctabs init zsh"));
+}
+
+#[test]
+fn a_broken_config_does_not_break_shell_startup() {
+    let s = Sandbox::new();
+    fs::create_dir_all(s.0.join(".cctabs")).unwrap();
+    fs::write(s.0.join(".cctabs/config.toml"), "not toml [").unwrap();
+    let o = s.cctabs(&["init", "zsh"]);
+    assert!(o.status.success());
+    assert!(out(&o).contains("cctabs()"));
+}
+
+#[test]
+fn rm_asks_signs_out_and_resets_the_default() {
+    let s = Sandbox::new();
+    s.cctabs(&["add", "work", "--no-login"]);
+    s.cctabs(&["default", "work"]);
+
+    // No answer means no.
+    assert!(out(&s.cctabs(&["rm", "work"])).contains("Nothing was deleted"));
+    assert!(s.account("work").exists());
+
+    let o = s
+        .command(BIN)
+        .env("FAIL_LOGOUT", "1")
+        .args(["rm", "work", "-y"])
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    assert!(s.account("work").exists());
+
+    let o = s.cctabs(&["rm", "work", "-y"]);
+    assert!(out(&o).contains("args=auth logout"), "{}", err(&o));
+    assert!(!s.account("work").exists());
+    assert_eq!(out(&s.cctabs(&["default"])), "default\n");
+    assert!(!s.cctabs(&["rm", "default", "-y"]).status.success());
+}

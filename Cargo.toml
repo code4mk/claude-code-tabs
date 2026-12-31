@@ -1,0 +1,23 @@
+[package]
+name = "claude-code-tabs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Use a different Claude Code account in every terminal tab. Unofficial."
+readme = "README.md"
+keywords = ["claude", "cli", "accounts", "terminal"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "cctabs"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[profile.release]
+strip = true
+lto = true

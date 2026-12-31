@@ -23,6 +23,19 @@ Then open a new tab. `cctabs setup` adds one line to your `~/.zshrc` (or your
 bash startup file), which lets `cctabs use` change the current tab. To add it
 yourself instead: `eval "$(cctabs init zsh)"`, or `init bash` for bash.
 
+### Without Homebrew
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/code4mk/claude-code-tabs/main/install.sh | sh
+```
+
+This checks the download and puts `cctabs` in `~/.local/bin`, without `sudo`.
+Then follow the steps it prints. Run it again to update. To choose another
+folder, use `| CCTABS_INSTALL_DIR=/some/folder sh`.
+
+If Homebrew says your Command Line Tools are too outdated, you can use this
+instead of updating them.
+
 ### With Rust
 
 If you have [Rust](https://rustup.rs) 1.85 or later:
@@ -38,7 +51,8 @@ If a new tab says `cctabs: command not found`, add
 ### Uninstall
 
 Remove the `cctabs init` line from your shell's startup file, then run
-`brew uninstall cctabs`. Your accounts stay in `~/.cctabs`. To sign out and
+`brew uninstall cctabs`, `rm ~/.local/bin/cctabs` or
+`cargo uninstall claude-code-tabs`, depending on how you installed it. Your accounts stay in `~/.cctabs`. To sign out and
 delete one, run `cctabs rm <name>` before uninstalling.
 
 ## Use
